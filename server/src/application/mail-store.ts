@@ -186,7 +186,7 @@ export interface MailStore {
    * Takes due messages, each with its key's provider as it is now,
    * for `holdMs`. One whose earlier attempt was lost is due again. Keys take
    * turns, and no provider gets more than `perProvider` with the ones in
-   * `running`.
+   * `running`, which are not taken again: one may be sent and not recorded yet.
    */
   claimDue(request: ClaimRequest): Promise<readonly ClaimedMessage[]>;
   suppressedAmong(addresses: readonly string[]): Promise<ReadonlySet<string>>;

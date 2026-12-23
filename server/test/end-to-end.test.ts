@@ -1,4 +1,12 @@
-import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import {
+  afterAll,
+  afterEach,
+  beforeAll,
+  beforeEach,
+  describe,
+  expect,
+  test,
+} from "bun:test";
 import {
   createAdminClient,
   createMailClient,
@@ -65,6 +73,19 @@ const hello = (to: string, more: Partial<MessageInput> = {}): MessageInput => ({
   ...more,
 });
 
+/** Holds the keys until the server waits for them, then ends that connection. Gives up after a second, or it would cut a later test. */
+const CUT_A_WAITER = `
+  do $$ begin
+    lock table mail.keys in exclusive mode;
+    for round in 1..20 loop
+      perform pg_terminate_backend(pid) from pg_stat_activity
+        where wait_event_type = 'Lock' and datname = current_database();
+      exit when found;
+      perform pg_sleep(0.05);
+      perform pg_stat_clear_snapshot();
+    end loop;
+  end $$`;
+
 const smtp = (port: number) =>
   ({ kind: "smtp", host: "127.0.0.1", port, security: "none" }) as const;
 
@@ -79,6 +100,14 @@ describe("over SMTP", () => {
     await admin.providers.put("mailpit", smtp(MAILPIT_SMTP_PORT));
     await admin.providers.put("rude", smtp(RUDE_SMTP_PORT));
   });
+  /** Bun ends the server too when a test takes too long; the next test still gets one. */
+  beforeEach(async () => {
+    if (await server.isRunning()) return;
+    server = await spawnServer(database.url);
+  });
+  afterEach(async () => {
+    expect(await server.isRunning()).toBe(true);
+  });
   afterAll(async () => {
     rude.stop();
     await server.stop();
@@ -89,7 +118,7 @@ describe("over SMTP", () => {
     await admin.templates.put("receipt", {
       subject: "Receipt for {{name}}",
       text: "Thank you {{name}}: {{link}}",
-      html: '<p>Thank you {{name}}</p><a href="{{link}}" title="{{name}}">Open</a>',
+      html: '<p>Thank you {{name}}</p><a href="{{link}}" title="{{name}}">Open</a><img src="https://shop.test/{{name}}.png">',
       variables: [
         { name: "name", type: "text" },
         { name: "link", type: "url" },
@@ -146,6 +175,20 @@ describe("over SMTP", () => {
   });
 
   test("a value cannot become a link or an attribute, whatever letters the template has", async () => {
+    const unsafe = [
+      `<a href="javascript:open('{{link}}')">x</a>`,
+      `<a href="java&#x73;cript:open('{{link}}')">x</a>`,
+      `<a href="java\tscript:open('{{link}}')">x</a>`,
+      `<a href="\u0001javascript:open('{{link}}')">x</a>`,
+      '<a href="data:text/html,{{link}}">x</a>',
+      '<a href="{{link}}{{link}}">x</a>',
+      '<a href="https://{{link}}/">x</a>',
+      '<img src="x" srcset="{{link}} 2x">',
+      '<script src="{{link}}"></script>',
+      '<meta http-equiv="refresh" content="0;url={{link}}">',
+      '<base href="{{link}}">',
+      '<iframe src="{{link}}"></iframe>',
+    ];
     const places = [
       `<h1>${"\u0130".repeat(12)}</h1><style>p{}</style><a href="{{link}}">x</a>`,
       `<h1>${"\u0130".repeat(12)}</h1><style>p{}</style><a onclick="f('{{link}}')">x</a>`,
@@ -156,12 +199,16 @@ describe("over SMTP", () => {
       '<p = title="a>" onclick="f(1>0, {{link}})">x</p>',
       '<svg><svg></svg><animate values="https://a.example/;{{link}}"/></svg>',
     ];
-    for (const html of places) {
+    const cases = [
+      ...places.map((html) => ({ html, type: "text" as const })),
+      ...unsafe.map((html) => ({ html, type: "url" as const })),
+    ];
+    for (const { html, type } of cases) {
       const saved = admin.templates.put("odd", {
         subject: "x",
         text: "x",
         html,
-        variables: [{ name: "link", type: "text" }],
+        variables: [{ name: "link", type }],
       });
       expect(await refusal(saved)).toMatchObject({ code: "template_invalid" });
     }
@@ -219,16 +266,17 @@ describe("over SMTP", () => {
 
   test("losing its database connections does not stop the server", async () => {
     const { mail } = await newSender("mailpit");
-    const cutAll = () =>
-      database.query(
-        "select pg_terminate_backend(pid) from pg_stat_activity where usename = current_user and pid <> pg_backend_pid()",
+    /** The server reads its queue under the same lock, so a cut can hit that instead. */
+    const lost = await until(async () => {
+      const cut = database.query(CUT_A_WAITER);
+      const error = await mail.send(hello("cut@example.test")).then(
+        () => undefined,
+        (failure: Partial<MailError>) => failure,
       );
-    for (let round = 0; round < 20; round += 1) {
-      const sends = Array.from({ length: 10 }, () =>
-        mail.send(hello("cut@example.test")).catch(() => undefined),
-      );
-      await Promise.all([...sends, cutAll()]);
-    }
+      await cut;
+      return error;
+    });
+    expect(lost).toMatchObject({ code: "internal" });
     const { id } = await mail.send(hello("after@example.test"));
     await statusOf(id, "sent");
   });

@@ -109,10 +109,12 @@ The [HTTP API](docs/http-api.md) describes every call and error.
 
 ## Limits
 
-- **A message can arrive twice.** When the provider takes a message and its answer is lost, or the server is killed at that moment, nobody can tell whether it was sent. A message with a lost answer is tried once more, then shown as `failed` with `unconfirmed`. Over Amazon SES that is every request that timed out or was cut off, since nobody can tell whether it had left. Copies sent over SMTP have the same `Message-ID`.
+- **A message can arrive twice.** When the provider takes a message and its answer is lost, or the server is killed at that moment, nobody can tell whether it was sent. A message with a lost answer is tried once more, then shown as `failed` with `unconfirmed`. Over Amazon SES that is every request that timed out or was cut off, since nobody can tell whether it had left. A short outage of that kind can fail messages that were never sent: look for them and send them again. Copies sent over SMTP have the same `Message-ID`.
+- **An error does not always mean a message was refused.** If the database accepts a message and that answer is lost, your app gets an error although the message is queued. Send an idempotency key and repeat the call: it becomes one message.
 - **Some complaints name nobody.** Amazon SES often says only at which domain somebody complained. When a message had several recipients there, the complaint is recorded and counts against the key, but no address is suppressed. Send one message per person to avoid this.
 - **It has not been run against a real Amazon SES account yet.** The tests use a stand-in that answers as Amazon's documentation describes.
 - **It does not set up your domain,** and does not check its DNS records.
+- **An inline `svg`, `math`, `template` or `noscript` in a template must be plain.** When its closing tag also stands inside a comment, a style or an attribute in it, browsers may read what follows differently from this server, and a value there may not be safe. Only the admin key can save templates.
 - **There are no marketing features:** no lists, unsubscribe pages, schedules, or open and click tracking.
 - **Your app is not called back.** Read a message to see what became of it.
 - **Amazon SES needs a fixed access key.** Roles are not supported. China regions are not either.

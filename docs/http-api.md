@@ -98,7 +98,7 @@ Leave the password out to keep the saved one. If you change where it is sent or 
 ```
 
 - A type is `text`, `number` or `url`. A variable without a `default` needs a value.
-- In HTML a value is escaped. It may stand in text or in a quoted attribute, not right after a `<`, or in a script, a style, a comment, an event handler or an SVG animation. A variable that starts a link must be a `url`.
+- In HTML a value is escaped. It may stand in text, in a quoted attribute that is only shown or measured, such as `title`, `alt` or `width`, and in the address of a link, an image or a form: at its start as a `url`, or anywhere after your own `https://host/`. All other places are refused.
 - `POST /v1/admin/templates/<name>/render` with `{"values", "version"}` shows the result.
 - `GET /v1/admin/templates` lists the newest versions, `GET .../<name>?version=1` shows one, and `DELETE` removes them all.
 

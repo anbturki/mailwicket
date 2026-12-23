@@ -64,6 +64,12 @@ function textOf(type: VariableType, value: string | number): string | null {
 
 /** Refuses a template whose placeholders are not declared, or stand where a value could act as code. */
 export function checkTemplate(template: TemplateInput): void {
+  const html = template.html ?? "";
+  const sources = [template.subject, template.text, html];
+  const bytes = Buffer.byteLength(sources.join(""));
+  if (bytes > TEMPLATE_LIMITS.bytes) {
+    invalid("html", `A template is at most ${TEMPLATE_LIMITS.bytes} bytes.`);
+  }
   const variables = template.variables ?? [];
   const typeOf = new Map(variables.map(({ name, type }) => [name, type]));
   if (typeOf.size < variables.length) {
@@ -82,7 +88,6 @@ export function checkTemplate(template: TemplateInput): void {
   };
   declared("subject", template.subject);
   declared("text", template.text);
-  const html = template.html ?? "";
   const inHtml = declared("html", html);
   const places = htmlPlacesOf(
     html,
@@ -93,11 +98,6 @@ export function checkTemplate(template: TemplateInput): void {
     if (isLink && typeOf.get(name) !== VARIABLE_TYPE.url) {
       invalid("html", `\`${name}\` is used as a link, so its type is \`url\`.`);
     }
-  }
-  const sources = [template.subject, template.text, html];
-  const bytes = Buffer.byteLength(sources.join(""));
-  if (bytes > TEMPLATE_LIMITS.bytes) {
-    invalid("html", `A template is at most ${TEMPLATE_LIMITS.bytes} bytes.`);
   }
 }
 

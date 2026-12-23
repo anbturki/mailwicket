@@ -98,6 +98,12 @@ export async function spawnServer(databaseUrl: string) {
     await Bun.sleep(50);
   }
   return {
+    /** Asked over HTTP: when bun itself ends the process, `child` does not learn of it. */
+    isRunning: () =>
+      fetch(`${SERVER_URL}/healthz`).then(
+        (response) => response.ok,
+        () => false,
+      ),
     /** Stops the server as a container stop does, and gives back its log. */
     async stop(): Promise<string> {
       child.kill("SIGTERM");

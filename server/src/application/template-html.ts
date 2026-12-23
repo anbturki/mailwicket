@@ -9,27 +9,22 @@ export const HTML_PLACE = {
 } as const;
 export type HtmlPlace = (typeof HTML_PLACE)[keyof typeof HTML_PLACE];
 
-const LINK_ATTRIBUTES: ReadonlySet<string> = new Set([
-  "action",
-  "background",
-  "cite",
-  "classid",
-  "codebase",
-  "data",
-  "dynsrc",
-  "formaction",
-  "href",
-  "longdesc",
-  "lowsrc",
-  "usemap",
-  "manifest",
-  "poster",
-  "src",
-  "xlink:href",
-]);
-/** Attributes read as code, styles, documents, lists of addresses or what an SVG animation sets, where escaping does not make a value harmless. */
-const CODE_ATTRIBUTE =
-  /^(on.*|style|srcdoc|srcset|ping|http-equiv|content|by|from|to|values)$/;
+/** Attributes a browser only shows, measures or matches by, on any element but those below. */
+const TEXT_ATTRIBUTE =
+  /^(abbr|align|alt|bgcolor|border|cellpadding|cellspacing|class|color|cols|colspan|datetime|dir|face|height|id|label|lang|name|nowrap|placeholder|role|rows|rowspan|scope|size|span|start|summary|title|valign|value|width|(aria|data)-[a-z0-9-]+)$/;
+/** Attributes that hold one address, and the elements they may be filled in on. */
+const ADDRESS_ATTRIBUTES: Readonly<Record<string, readonly string[]>> = {
+  action: ["form"],
+  background: ["body", "table", "tbody", "td", "tfoot", "th", "thead", "tr"],
+  cite: ["blockquote", "del", "ins", "q"],
+  formaction: ["button", "input"],
+  href: ["a", "area"],
+  poster: ["video"],
+  src: ["audio", "img", "input", "source", "track", "video"],
+};
+/** Elements that load or run something, or change how the rest is read: no value belongs in their tags. */
+const CLOSED_ELEMENT =
+  /^(animate.*|applet|base|embed|frame|iframe|link|meta|object|param|script|set|style)$/;
 /** Elements whose content is not read as HTML text. */
 const RAW_ELEMENTS: ReadonlySet<string> = new Set([
   "iframe",
@@ -52,7 +47,9 @@ const TAG_OPEN = /<(\/?)([a-z][^\t\n\f\r />]*)/iy;
 const ATTRIBUTE =
   /[\t\n\f\r /]*([^\t\n\f\r />][^\t\n\f\r />=]*)([\t\n\f\r ]*=[\t\n\f\r ]*)?/y;
 const UNQUOTED = /[^\t\n\f\r >]*/y;
-const OWN_HOST = /^[\t\n\f\r ]*https?:\/\/[^\s/?#{}]+[/?#]/i;
+const LEADING_SPACE = /^[\t\n\f\r ]*/;
+/** Read as it is written: a scheme or a host spelled with entities or line breaks is not taken for one. */
+const OWN_HOST = /^[\t\n\f\r ]*https?:\/\/[^\s/?#{}\\&@]+[/?#]/i;
 
 function refuse(why: string): never {
   throw new AppError("template_invalid", { param: "html", detail: why });
@@ -70,10 +67,14 @@ export function htmlPlacesOf(
   placeholders: readonly number[],
 ): readonly HtmlPlace[] {
   const places = new Map<number, HtmlPlace>();
-  const within = (from: number, to: number) =>
-    placeholders.filter((offset) => offset >= from && offset < to);
+  /** Both the placeholders and the places come in the order of the HTML, so each is looked at once. */
+  let index = 0;
   const allow = (from: number, to: number, place: HtmlPlace) => {
-    for (const offset of within(from, to)) places.set(offset, place);
+    for (; index < placeholders.length; index += 1) {
+      const offset = placeholders[index] ?? to;
+      if (offset >= to) return;
+      if (offset >= from) places.set(offset, place);
+    }
   };
 
   let position = 0;
@@ -90,7 +91,7 @@ export function htmlPlacesOf(
     if (place !== undefined) return place;
     const near = html.slice(offset, html.indexOf("}}", offset) + 2);
     return refuse(
-      `\`${near}\` is in a place where a value could act as code: use it in text or in a quoted attribute.`,
+      `\`${near}\` is in a place where a value could act as code. Use it in text, in a quoted attribute such as title, at the start of a link, or after https://your.host/ in one.`,
     );
   });
 }
@@ -120,8 +121,8 @@ function markupEnd(html: string, start: number, allow: Allow): number {
     return end === -1 ? html.length : end + 1;
   }
   const [opened, slash, name = ""] = tag;
-  const end = attributesEnd(html, start + opened.length, allow);
   const element = name.toLowerCase();
+  const end = attributesEnd(html, start + opened.length, element, allow);
   const isSelfClosed =
     (element === "svg" || element === "math") && html.startsWith("/>", end - 2);
   if (slash === "/" || isSelfClosed || !RAW_ELEMENTS.has(element)) return end;
@@ -133,26 +134,30 @@ function rawEnd(html: string, element: string, start: number): number {
   const close = new RegExp(`</${element}(?=[\\t\\n\\f\\r />])`, "gi");
   close.lastIndex = start;
   const end = close.exec(html)?.index ?? html.length;
-  if (
-    element === "script" &&
-    /<!--[\s\S]*<script/i.test(html.slice(start, end))
-  ) {
+  const script = element === "script" ? html.slice(start, end) : "";
+  const comment = script.indexOf("<!--");
+  if (comment !== -1 && /<script/i.test(script.slice(comment))) {
     refuse("A script in the HTML ends where browsers do not agree.");
   }
   return end;
 }
 
-function attributesEnd(html: string, start: number, allow: Allow): number {
+function attributesEnd(
+  html: string,
+  start: number,
+  element: string,
+  allow: Allow,
+): number {
   let position = start;
   while (position < html.length) {
     ATTRIBUTE.lastIndex = position;
-    const attribute = ATTRIBUTE.exec(html);
-    if (attribute === null) {
+    const read = ATTRIBUTE.exec(html);
+    if (read === null) {
       const end = html.indexOf(">", position);
       return end === -1 ? html.length : end + 1;
     }
-    const [read, name = "", equals] = attribute;
-    position += read.length;
+    const [text, name = "", equals] = read;
+    position += text.length;
     if (equals === undefined) continue;
     const quote = html[position];
     if (quote !== '"' && quote !== "'") {
@@ -162,21 +167,35 @@ function attributesEnd(html: string, start: number, allow: Allow): number {
     }
     const close = html.indexOf(quote, position + 1);
     if (close === -1) return html.length;
-    allowValue(html, name.toLowerCase(), [position + 1, close], allow);
+    const attribute = { element, name: name.toLowerCase() };
+    allowValue(html, attribute, [position + 1, close], allow);
     position = close + 1;
   }
   return position;
 }
 
+/** An attribute that is not listed takes no value. An address takes a whole `url` at its start, or any value once its scheme and host are the template's own. */
 function allowValue(
   html: string,
-  name: string,
+  { element, name }: { readonly element: string; readonly name: string },
   [from, to]: readonly [number, number],
   allow: Allow,
 ): void {
-  if (CODE_ATTRIBUTE.test(name) || name.includes("{{")) return;
-  /** Once the scheme and the host are the template's own, a value can only fill in the rest. */
-  const hasOwnHost = OWN_HOST.test(html.slice(from, to));
-  const isLink = LINK_ATTRIBUTES.has(name) && !hasOwnHost;
-  allow(from, to, isLink ? HTML_PLACE.link : HTML_PLACE.text);
+  if (CLOSED_ELEMENT.test(element)) return;
+  if (TEXT_ATTRIBUTE.test(name)) {
+    allow(from, to, HTML_PLACE.text);
+    return;
+  }
+  const isAddress =
+    Object.hasOwn(ADDRESS_ATTRIBUTES, name) &&
+    ADDRESS_ATTRIBUTES[name]?.includes(element);
+  if (!isAddress) return;
+  const value = html.slice(from, to);
+  const ownHost = OWN_HOST.exec(value)?.[0];
+  if (ownHost !== undefined) {
+    allow(from + ownHost.length, to, HTML_PLACE.text);
+    return;
+  }
+  const start = from + (LEADING_SPACE.exec(value)?.[0].length ?? 0);
+  allow(start, start + 1, HTML_PLACE.link);
 }

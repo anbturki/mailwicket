@@ -32,6 +32,7 @@ const CLAIM = `
       from mail.messages o
       where o.key_id = k.id and o.next_attempt_at <= pg_catalog.now()
         and o.status in ('${MESSAGE_STATUS.queued}', '${MESSAGE_STATUS.sending}')
+        and o.id <> all($6::pg_catalog.uuid[])
       order by o.next_attempt_at limit $1
     ) d
     where k.paused is null and k.revoked_at is null
@@ -173,6 +174,7 @@ export function createPostgresDeliveries(
         running.map(({ keyId }) => keyId),
         running.map(({ provider }) => provider.name),
         perProvider,
+        running.map(({ id }) => id),
       ]);
       return rows.map(claimedOf);
     },

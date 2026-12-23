@@ -9,6 +9,8 @@ const BODY_TIMEOUT_MS = 30_000;
 /** Far more than any call needs. Parsing and checking millions of tiny ones costs a hundred times the memory of the body. */
 const MAX_JSON_PARTS = 10_000;
 const MAX_CURSOR_LENGTH = 512;
+/** A field name comes from the request, and may be most of it. */
+const MAX_SHOWN_NAME_LENGTH = 100;
 const IDEMPOTENCY_KEY = /^[\x21-\x7e]{1,255}$/;
 
 const refuse = (param: string | undefined, detail: string) =>
@@ -28,7 +30,8 @@ export function parsed<Schema extends z.ZodType>(
   const path = [...(issue?.path ?? []), field].filter(
     (part) => part !== undefined,
   );
-  const param = path.length > 0 ? path.join(".") : name;
+  const param =
+    path.length > 0 ? path.join(".").slice(0, MAX_SHOWN_NAME_LENGTH) : name;
   if (isUnknownField) {
     throw refuse(param, `\`${param}\` is not a field this server takes.`);
   }

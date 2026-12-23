@@ -33,8 +33,9 @@ const PERMANENT_ERRORS: readonly string[] = [
   "MailFromDomainNotVerifiedException",
 ];
 const ACCESS_DENIED = "AccessDeniedException";
-/** The connection was cut while the request or its answer was on the way. */
-const CONNECTION_CUT = "ECONNRESET";
+/** Bun's names for a request that never left: no such host, no connection, or a certificate that is not right. */
+const NEVER_LEFT =
+  /^(ConnectionRefused|FailedToOpenSocket|ENOTFOUND|EAI_AGAIN)$|CERT|VERIFY/;
 const THROTTLED = 429;
 const FIRST_SERVER_ERROR = 500;
 
@@ -116,12 +117,11 @@ function failureOf(response: Response): SendError {
 
 /** A message whose request may have arrived is not sent as often as one that never left. */
 function lossOf(error: unknown, isSending: boolean): SendError {
-  const isTimeout = error instanceof Error && error.name === "TimeoutError";
-  const isCut =
-    error instanceof Error && "code" in error && error.code === CONNECTION_CUT;
-  if (isSending && (isTimeout || isCut)) {
+  const code = error instanceof Error && "code" in error ? error.code : "";
+  if (isSending && !NEVER_LEFT.test(String(code))) {
     return new SendError(SEND_FAILURE.unconfirmed, false);
   }
+  const isTimeout = error instanceof Error && error.name === "TimeoutError";
   const failure = isTimeout ? SEND_FAILURE.timeout : SEND_FAILURE.unreachable;
   return new SendError(failure, false);
 }
