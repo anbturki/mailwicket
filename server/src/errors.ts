@@ -115,6 +115,8 @@ export interface AppErrorOptions {
   readonly retryAfterSeconds?: number;
   /** For the server's log only. */
   readonly cause?: unknown;
+  /** Logged with the refusal. Never anything the request said. */
+  readonly note?: Readonly<Record<string, string | number | null>>;
 }
 
 /** The one error a refusal is thrown as; anything else is answered as `internal`, its message never sent. */
@@ -122,6 +124,7 @@ export class AppError extends Error {
   readonly status: number;
   readonly param: string | undefined;
   readonly retryAfterSeconds: number | undefined;
+  readonly note: AppErrorOptions["note"];
 
   constructor(
     readonly code: ErrorCode,
@@ -133,6 +136,7 @@ export class AppError extends Error {
     this.status = refusal.status;
     this.param = options.param;
     this.retryAfterSeconds = options.retryAfterSeconds;
+    this.note = options.note;
   }
 }
 

@@ -109,7 +109,7 @@ The [HTTP API](docs/http-api.md) describes every call and error.
 
 ## Limits
 
-- **A message can arrive twice.** When the provider takes a message and its answer is lost, or the server is killed at that moment, nobody can tell whether it was sent. Over SMTP a message with a lost answer is tried once more, then shown as `failed` with `unconfirmed`. Amazon SES is asked again as for any other failure. Copies sent over SMTP have the same `Message-ID`.
+- **A message can arrive twice.** When the provider takes a message and its answer is lost, or the server is killed at that moment, nobody can tell whether it was sent. A message with a lost answer is tried once more, then shown as `failed` with `unconfirmed`. Over Amazon SES that is every request that timed out or was cut off, since nobody can tell whether it had left. Copies sent over SMTP have the same `Message-ID`.
 - **Some complaints name nobody.** Amazon SES often says only at which domain somebody complained. When a message had several recipients there, the complaint is recorded and counts against the key, but no address is suppressed. Send one message per person to avoid this.
 - **It has not been run against a real Amazon SES account yet.** The tests use a stand-in that answers as Amazon's documentation describes.
 - **It does not set up your domain,** and does not check its DNS records.

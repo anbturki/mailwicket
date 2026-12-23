@@ -8,7 +8,8 @@ export function errorResponse(logger: Logger, error: unknown): Response {
       ? error
       : new AppError("internal", { cause: error });
   if (known !== error) logger.error(failureOf(error), "request failed");
-  const { status, code, message, param, retryAfterSeconds } = known;
+  const { status, code, message, param, retryAfterSeconds, note } = known;
+  if (note !== undefined) logger.warn({ code, ...note }, "request refused");
   const response = Response.json(
     { status, code, detail: message, param },
     { status, headers: { "content-type": "application/problem+json" } },

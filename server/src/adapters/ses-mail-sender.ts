@@ -33,6 +33,8 @@ const PERMANENT_ERRORS: readonly string[] = [
   "MailFromDomainNotVerifiedException",
 ];
 const ACCESS_DENIED = "AccessDeniedException";
+/** The connection was cut while the request or its answer was on the way. */
+const CONNECTION_CUT = "ECONNRESET";
 const THROTTLED = 429;
 const FIRST_SERVER_ERROR = 500;
 
@@ -112,6 +114,18 @@ function failureOf(response: Response): SendError {
   return new SendError(failure, false);
 }
 
+/** A message whose request may have arrived is not sent as often as one that never left. */
+function lossOf(error: unknown, isSending: boolean): SendError {
+  const isTimeout = error instanceof Error && error.name === "TimeoutError";
+  const isCut =
+    error instanceof Error && "code" in error && error.code === CONNECTION_CUT;
+  if (isSending && (isTimeout || isCut)) {
+    return new SendError(SEND_FAILURE.unconfirmed, false);
+  }
+  const failure = isTimeout ? SEND_FAILURE.timeout : SEND_FAILURE.unreachable;
+  return new SendError(failure, false);
+}
+
 export function createSesMailSender({
   provider,
   secretAccessKey,
@@ -138,6 +152,8 @@ export function createSesMailSender({
         headers,
         body: body === "" ? undefined : body,
         redirect: "error",
+        /** A kept connection that Amazon has closed since would look like a lost answer. */
+        keepalive: false,
         signal: AbortSignal.timeout(timeoutMs),
       });
       /** The status alone says whether the message was taken. */
@@ -146,11 +162,7 @@ export function createSesMailSender({
       );
       return { response, answer };
     } catch (error) {
-      const isTimeout = error instanceof Error && error.name === "TimeoutError";
-      throw new SendError(
-        isTimeout ? SEND_FAILURE.timeout : SEND_FAILURE.unreachable,
-        false,
-      );
+      throw lossOf(error, method === "POST");
     }
   }
 

@@ -49,6 +49,10 @@ export function smtpFailureOf(error: unknown): SendError {
       if (replies.some((reply) => reply.responseCode === LOGIN_REQUIRED)) {
         return transient(SEND_FAILURE.loginRefused);
       }
+      const isUnreadable = replies.some(
+        ({ responseCode }) => responseCode === undefined,
+      );
+      if (isUnreadable) return transient(SEND_FAILURE.unreachable);
       const isFinal = replies.every((reply) => reply.permanent === true);
       if (!isFinal) return transient(SEND_FAILURE.busy);
       const refused = refusedOf(error.rejectedErrors);

@@ -145,6 +145,43 @@ describe("over SMTP", () => {
     ).toMatchObject({ code: "template_values_invalid", param: "values.link" });
   });
 
+  test("a value cannot become a link or an attribute, whatever letters the template has", async () => {
+    const places = [
+      `<h1>${"\u0130".repeat(12)}</h1><style>p{}</style><a href="{{link}}">x</a>`,
+      `<h1>${"\u0130".repeat(12)}</h1><style>p{}</style><a onclick="f('{{link}}')">x</a>`,
+      "Ana <{{link}}>",
+      '<p title=\u00a0"{{link}}">x</p>',
+      '<p title=\u000b"{{link}}">x</p>',
+      '<script>var a = "</scripts> {{link}}"</script>',
+      '<p = title="a>" onclick="f(1>0, {{link}})">x</p>',
+      '<svg><svg></svg><animate values="https://a.example/;{{link}}"/></svg>',
+    ];
+    for (const html of places) {
+      const saved = admin.templates.put("odd", {
+        subject: "x",
+        text: "x",
+        html,
+        variables: [{ name: "link", type: "text" }],
+      });
+      expect(await refusal(saved)).toMatchObject({ code: "template_invalid" });
+    }
+  });
+
+  test("a body of very many parts is refused before it is parsed", async () => {
+    const { mail } = await newSender("mailpit");
+    const names = Array.from({ length: 200_000 }, (_, index) => [index, 1]);
+    const values = Object.fromEntries(names);
+    const sent = mail.send({
+      from: FROM,
+      to: "ana@example.test",
+      template: { name: "receipt", values },
+    });
+    expect(await refusal(sent)).toMatchObject({
+      code: "invalid_request",
+      param: null,
+    });
+  });
+
   test("an idempotency key sends once, however many ask at the same time", async () => {
     const { mail } = await newSender("mailpit");
     const message = hello("once@example.test");

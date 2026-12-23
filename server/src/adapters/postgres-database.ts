@@ -28,6 +28,8 @@ export interface Database extends Query {
 }
 
 const DEFAULT_PORT = 5432;
+/** Postgres ends a slow query itself; this much later the connection is taken for dead. */
+const SILENCE_MARGIN_MS = 5_000;
 const POSTGRES_PROTOCOLS: readonly string[] = ["postgres:", "postgresql:"];
 
 /** Every connection, set-up included, looks names up in the system catalogue alone, so nothing planted in `public` can answer to a name used here. */
@@ -67,6 +69,7 @@ export function createDatabase(settings: DatabaseSettings): Database {
     max: settings.poolSize,
     connectionTimeoutMillis: settings.connectTimeoutMs,
     statement_timeout: settings.statementTimeoutMs,
+    query_timeout: settings.statementTimeoutMs + SILENCE_MARGIN_MS,
     application_name: PRODUCT_NAME,
   });
   pool.on("error", settings.onError);

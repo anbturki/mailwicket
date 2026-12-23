@@ -98,7 +98,7 @@ Leave the password out to keep the saved one. If you change where it is sent or 
 ```
 
 - A type is `text`, `number` or `url`. A variable without a `default` needs a value.
-- In HTML a value is escaped. It may stand in text or in a quoted attribute, not in a script, a style, a comment or an event handler. A variable that starts a link must be a `url`.
+- In HTML a value is escaped. It may stand in text or in a quoted attribute, not right after a `<`, or in a script, a style, a comment, an event handler or an SVG animation. A variable that starts a link must be a `url`.
 - `POST /v1/admin/templates/<name>/render` with `{"values", "version"}` shows the result.
 - `GET /v1/admin/templates` lists the newest versions, `GET .../<name>?version=1` shows one, and `DELETE` removes them all.
 
@@ -140,7 +140,7 @@ An error is a [problem document](https://www.rfc-editor.org/rfc/rfc9457): `{"sta
 
 | Status | Codes |
 |---|---|
-| 400 | `invalid_request` |
+| 400 | `invalid_request`, also for a body of more than 10,000 fields, items and brackets |
 | 401 | `invalid_api_key` |
 | 403 | `admin_key_required`, `sending_key_required`, `key_paused`, `sender_not_allowed`, `feedback_refused` |
 | 404 | `message_not_found`, `provider_not_found`, `key_not_found`, `template_not_found`, `suppression_not_found`, `not_found` |

@@ -2,9 +2,12 @@ import type { z } from "zod";
 import { readCapped } from "../adapters/capped-body";
 import { PAGE_LIMIT } from "../constants";
 import { AppError } from "../errors";
+import { failureOf } from "../logger";
 
 /** For the whole body: one that trickles in would hold a connection, and a stopping server, for ever. */
 const BODY_TIMEOUT_MS = 30_000;
+/** Far more than any call needs. Parsing and checking millions of tiny ones costs a hundred times the memory of the body. */
+const MAX_JSON_PARTS = 10_000;
 const MAX_CURSOR_LENGTH = 512;
 const IDEMPOTENCY_KEY = /^[\x21-\x7e]{1,255}$/;
 
@@ -33,10 +36,10 @@ export function parsed<Schema extends z.ZodType>(
   throw refuse(param, `${where} is not valid: ${issue?.message}`);
 }
 
-export async function textBody(
+async function bytesOf(
   request: Request,
   maxBytes: number,
-): Promise<string> {
+): Promise<Uint8Array> {
   const declared = Number(request.headers.get("content-length") ?? 0);
   const deadline = AbortSignal.timeout(BODY_TIMEOUT_MS);
   const read = () =>
@@ -45,7 +48,26 @@ export async function textBody(
     });
   const bytes = declared > maxBytes ? null : await read();
   if (bytes === null) throw new AppError("request_too_large");
-  return new TextDecoder().decode(bytes);
+  return bytes;
+}
+
+export const textBody = async (request: Request, maxBytes: number) =>
+  new TextDecoder().decode(await bytesOf(request, maxBytes));
+
+const [QUOTE, BACKSLASH, ...PART_STARTS] = Buffer.from('"\\,[{');
+
+/** Whether the JSON holds more members, items and brackets than allowed, read without building any of it. */
+function hasTooManyParts(json: Uint8Array): boolean {
+  let parts = 0;
+  let isInString = false;
+  for (let index = 0; index < json.length; index += 1) {
+    const byte = json[index];
+    if (byte === QUOTE) isInString = !isInString;
+    else if (isInString && byte === BACKSLASH) index += 1;
+    else if (!isInString && PART_STARTS.includes(byte ?? 0)) parts += 1;
+    if (parts > MAX_JSON_PARTS) return true;
+  }
+  return false;
 }
 
 export async function jsonBody<Schema extends z.ZodType>(
@@ -53,12 +75,22 @@ export async function jsonBody<Schema extends z.ZodType>(
   schema: Schema,
   maxBytes: number,
 ): Promise<z.infer<Schema>> {
-  const text = await textBody(request, maxBytes);
+  const bytes = await bytesOf(request, maxBytes);
+  if (hasTooManyParts(bytes)) {
+    throw refuse(undefined, `The body has over ${MAX_JSON_PARTS} parts.`);
+  }
   let value: unknown;
   try {
-    value = JSON.parse(text);
-  } catch {
-    throw refuse(undefined, "The body must be JSON.");
+    value = JSON.parse(new TextDecoder().decode(bytes));
+  } catch (error) {
+    throw new AppError("invalid_request", {
+      detail: "The body must be JSON.",
+      note: {
+        error: failureOf(error).error,
+        receivedBytes: bytes.byteLength,
+        declaredBytes: request.headers.get("content-length"),
+      },
+    });
   }
   return parsed(schema, value);
 }
