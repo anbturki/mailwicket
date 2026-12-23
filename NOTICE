@@ -1,0 +1,10 @@
+mailwicket
+Copyright 2026 The mailwicket authors
+
+The address checks in server/src/adapters/public-address.ts and
+server/src/adapters/denied-prefixes.ts come from egress-guard,
+Copyright 2026 The egress-guard authors, under the Apache License 2.0.
+
+The container image holds the packages listed in bun.lock, each under its own
+license, in node_modules. Two of them ship without a license file, so theirs
+are in licenses/: pg-types and pgpass, both under the MIT License.

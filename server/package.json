@@ -1,0 +1,19 @@
+{
+  "name": "mailwicket-server",
+  "type": "module",
+  "license": "Apache-2.0",
+  "private": true,
+  "dependencies": {
+    "nodemailer": "11.1.0",
+    "pg": "8.23.1",
+    "pino": "10.4.0",
+    "zod": "4.6.7"
+  },
+  "devDependencies": {
+    "drizzle-kit": "0.31.11",
+    "drizzle-orm": "0.45.4"
+  },
+  "scripts": {
+    "migrations": "drizzle-kit generate"
+  }
+}

@@ -1,0 +1,43 @@
+name: mailwicket
+
+services:
+  postgres:
+    image: postgres:18-alpine
+    environment:
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?make .env first, see README.md}
+      MAIL_DB_PASSWORD: ${MAIL_DB_PASSWORD:?make .env first, see README.md}
+    ports:
+      - "127.0.0.1:${POSTGRES_PORT:-3861}:5432"
+    volumes:
+      - ./examples/quickstart/init.sql:/docker-entrypoint-initdb.d/init.sql:ro
+      - postgres-data:/var/lib/postgresql
+    healthcheck:
+      test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "mail"]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+
+  mail:
+    build: .
+    image: mailwicket
+    environment:
+      MAIL_DATABASE_URL: postgres://mail:${MAIL_DB_PASSWORD}@postgres:5432/mail
+      MAIL_DATABASE_PLAINTEXT_HOSTS: postgres
+      MAIL_ADMIN_KEY: ${MAIL_ADMIN_KEY:?make .env first, see README.md}
+      MAIL_ENCRYPTION_KEY: ${MAIL_ENCRYPTION_KEY:?make .env first, see README.md}
+      MAIL_PRIVATE_SMTP_HOSTS: ${MAIL_PRIVATE_SMTP_HOSTS:-mailpit:1025}
+    ports:
+      - "127.0.0.1:${MAIL_PORT:-3860}:3860"
+    stop_grace_period: 70s
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+  # A mailbox for testing: it takes every message and delivers none.
+  mailpit:
+    image: axllent/mailpit:v1.33.0
+    ports:
+      - "127.0.0.1:${MAILPIT_PORT:-3862}:8025"
+
+volumes:
+  postgres-data:
