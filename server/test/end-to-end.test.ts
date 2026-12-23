@@ -348,18 +348,17 @@ describe("over SMTP", () => {
   test("a provider that hangs does not hold up the others", async () => {
     const onRude = await newSender("rude");
     rude.state.replies = { DATA: "" };
-    const stuck = await Promise.all(
-      Array.from({ length: 12 }, () =>
-        onRude.mail.send(hello("stuck@example.test")),
-      ),
-    );
-    await statusOf(stuck[0]?.id ?? "", "sending");
+    const stuck = () => onRude.mail.send(hello("stuck@example.test"));
+    /** Sent alone: only half of the sends at a time go to one provider, and the others may get there first. */
+    const { id: firstId } = await stuck();
+    await statusOf(firstId, "sending");
+    await Promise.all(Array.from({ length: 11 }, stuck));
     const { mail } = await newSender("mailpit");
     const { id } = await mail.send(hello("free@example.test"));
     await statusOf(id, "sent");
     await admin.keys.revoke(onRude.id);
     rude.hangUp();
-    await statusOf(stuck[0]?.id ?? "", "canceled");
+    await statusOf(firstId, "canceled");
   });
 
   test("a message whose recipient was changed in the database is not sent", async () => {
